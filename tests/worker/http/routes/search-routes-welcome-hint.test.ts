@@ -411,6 +411,29 @@ describe('SearchRoutes Welcome Hint', () => {
       expect(res.send).toHaveBeenCalledWith('CONTEXT_FROM_GENERATOR');
       expect(generateContextStub).toHaveBeenCalledWith(expect.objectContaining({ reserveChars: 0 }), true);
     });
+
+    it('omits work state injection when CLAUDE_MEM_WORK_STATE_ENABLED=false', async () => {
+      const prev = process.env.CLAUDE_MEM_WORK_STATE_ENABLED;
+      process.env.CLAUDE_MEM_WORK_STATE_ENABLED = 'false';
+      try {
+        countQueryStub = mock(() => ({ count: 7 }));
+        prepareStub = mock(() => ({ get: countQueryStub }));
+        mockSessionStore = { db: { prepare: prepareStub }, getWorkStateEntries: workStateEntriesStub };
+        workStateEntriesStub.mockImplementation(releaseEntries);
+        const handler = captureContextInjectHandler(new SearchRoutes({ getSessionStore: () => mockSessionStore } as any));
+        const res = createMockRes();
+
+        handler({ query: { projects: '/path/to/active-project' } } as unknown as Request, res as unknown as Response);
+        await new Promise(resolve => setImmediate(resolve));
+
+        expect(workStateEntriesStub).not.toHaveBeenCalled();
+        expect(res.send).toHaveBeenCalledWith('CONTEXT_FROM_GENERATOR');
+        expect(generateContextStub).toHaveBeenCalledWith(expect.objectContaining({ reserveChars: 0 }), false);
+      } finally {
+        if (prev === undefined) delete process.env.CLAUDE_MEM_WORK_STATE_ENABLED;
+        else process.env.CLAUDE_MEM_WORK_STATE_ENABLED = prev;
+      }
+    });
   });
 
   // A host that cannot run the project resolver itself (the in-process OMP

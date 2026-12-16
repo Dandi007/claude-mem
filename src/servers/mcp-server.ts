@@ -39,7 +39,12 @@ import {
   type ServerRuntimeContext,
 } from '../services/hooks/runtime-selector.js';
 import { normalizePlatformSource } from '../shared/platform-source.js';
-import { getAdvertisedMcpToolsForRuntime } from './mcp-tool-visibility.js';
+import {
+  filterWorkStateMcpTools,
+  getAdvertisedMcpToolsForRuntime,
+  isWorkStateEnabled,
+  isWorkStateToolName,
+} from './mcp-tool-visibility.js';
 import { getProjectContext, type ProjectContext } from '../utils/project-name.js';
 import { withCheckoutProjects } from './checkout-search-scope.js';
 
@@ -974,7 +979,10 @@ const server = new Server(
 );
 
 server.setRequestHandler(ListToolsRequestSchema, async () => {
-  const advertisedTools = getAdvertisedMcpToolsForRuntime(tools, selectRuntime());
+  const advertisedTools = filterWorkStateMcpTools(
+    getAdvertisedMcpToolsForRuntime(tools, selectRuntime()),
+    isWorkStateEnabled()
+  );
   return {
     tools: advertisedTools.map(tool => ({
       name: tool.name,
@@ -985,6 +993,16 @@ server.setRequestHandler(ListToolsRequestSchema, async () => {
 });
 
 server.setRequestHandler(CallToolRequestSchema, async (request) => {
+  if (!isWorkStateEnabled() && isWorkStateToolName(request.params.name)) {
+    return {
+      content: [{
+        type: 'text' as const,
+        text: `Tool "${request.params.name}" is disabled (CLAUDE_MEM_WORK_STATE_ENABLED=false).`
+      }],
+      isError: true
+    };
+  }
+
   const tool = tools.find(t => t.name === request.params.name);
 
   if (!tool) {

@@ -333,17 +333,20 @@ export class SearchRoutes extends BaseRouteHandler {
       return;
     }
 
+    const settings = this.getCachedSettings();
+    const workStateEnabledRaw = (process.env.CLAUDE_MEM_WORK_STATE_ENABLED || undefined) ?? settings.CLAUDE_MEM_WORK_STATE_ENABLED;
+    const workStateEnabledNorm = String(workStateEnabledRaw ?? 'true').trim().toLowerCase();
+    const workStateEnabled = workStateEnabledNorm !== 'false' && workStateEnabledNorm !== '0';
+
     // The agent's open to-do lists and working state lead every answer this
     // route gives a session, the welcome hint included; memory is fitted to
     // what that leaves of the 10K delivery limit. The terminal preview is for
     // the human and goes without it.
-    const workStateSection = forHuman
+    const workStateSection = (forHuman || !workStateEnabled)
       ? ''
       : buildWorkStateContextSection(this.searchManager.getSessionStore().getWorkStateEntries(projects), Date.now());
     const withWorkState = (text: string): string =>
       workStateSection && text ? `${workStateSection}\n\n${text}` : workStateSection || text;
-
-    const settings = this.getCachedSettings();
     // Env always wins over cached settings (mirrors SettingsDefaultsManager
     // applyEnvOverrides semantics). Reading process.env is free, so honoring it
     // here keeps the welcome-hint toggle responsive without waiting out the
