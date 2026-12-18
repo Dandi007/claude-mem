@@ -5,29 +5,22 @@ on:
   push:
     branches: [main]
 
+permissions:
+  contents: read
+
 jobs:
   build:
     name: typecheck · build · test · bundle-size
-    runs-on: ubuntu-latest
+    runs-on: [self-hosted, linux, x64, "nuc-public-${{ github.run_id }}-${{ github.run_attempt }}"]
     timeout-minutes: 25
     steps:
-      - uses: actions/checkout@v4
-
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        timeout-minutes: 2
         with:
-          node-version: '20'
-
-      - name: Install Bun (worker runtime + test runner)
-        uses: oven-sh/setup-bun@v2
-        with:
-          bun-version: latest
-
-      # The repo intentionally gitignores package-lock.json (.gitignore), so
-      # `cache: 'npm'` and `npm ci` (both require a committed lockfile) cannot
-      # be used here — matches windows.yml / npm-publish.yml, which install the
-      # same way.
-      - name: Install dependencies
-        run: npm install --no-audit --no-fund
+          persist-credentials: false
+      - name: Prepare offline dependencies
+        timeout-minutes: 6
+        run: bash .github/ci/offline.sh
 
       # Plugin installations execute the committed bundles directly. Check
       # them before rebuilding, which would hide a stale published worker.
@@ -67,7 +60,7 @@ jobs:
   # means the regression is proven on the runner every PR already uses.
   chroma-recycle-gate:
     name: chroma round-trip · worker-recycle orphan gate
-    runs-on: ubuntu-latest
+    runs-on: [self-hosted, linux, x64, "nuc-public-${{ github.run_id }}-${{ github.run_attempt }}"]
     timeout-minutes: 25
     env:
       CLAUDE_MEM_TEST_CHROMA: '1'
@@ -76,25 +69,13 @@ jobs:
       # through it. 600s is the accepted maximum (CHROMA_PREWARM_TIMEOUT_BOUNDS).
       CLAUDE_MEM_CHROMA_PREWARM_TIMEOUT_MS: '600000'
     steps:
-      - uses: actions/checkout@v4
-
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        timeout-minutes: 2
         with:
-          node-version: '20'
-
-      - name: Install Bun (worker runtime + test runner)
-        uses: oven-sh/setup-bun@v2
-        with:
-          bun-version: latest
-
-      - name: Install uv (with cache)
-        uses: astral-sh/setup-uv@v5
-        with:
-          enable-cache: true
-          cache-python: true
-
-      - name: Install dependencies
-        run: npm install --no-audit --no-fund
+          persist-credentials: false
+      - name: Prepare offline dependencies
+        timeout-minutes: 6
+        run: bash .github/ci/offline.sh
 
       # resolveWorkerScript() falls back to <cwd>/plugin/scripts, so the
       # recycle gate's version-mismatch probe needs a built worker present.
@@ -148,10 +129,16 @@ jobs:
 
   sync-hub:
     name: sync-hub worker (DO anti-pattern grep · vitest · WS suite)
-    runs-on: ubuntu-latest
+    runs-on: [self-hosted, linux, x64, "nuc-public-${{ github.run_id }}-${{ github.run_attempt }}"]
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        timeout-minutes: 2
+        with:
+          persist-credentials: false
+      - name: Prepare offline dependencies
+        timeout-minutes: 6
+        run: bash .github/ci/offline.sh
 
       # Dumb-grep guard for the Durable Object source (plan Phase 4 / Phase 0.4):
       # complements the ESLint rules in workers/sync-hub/eslint.config.mjs and
@@ -173,14 +160,9 @@ jobs:
           fi
           echo "clean"
 
-      - name: Install Bun
-        uses: oven-sh/setup-bun@v2
-        with:
-          bun-version: latest
-
       - name: Install sync-hub dependencies
         working-directory: workers/sync-hub
-        run: bun install --frozen-lockfile
+        run: bun install --offline --frozen-lockfile
 
       - name: sync-hub tests (main suite)
         working-directory: workers/sync-hub
@@ -195,42 +177,22 @@ jobs:
 
   sync-api:
     name: sync-api (postgres · protocol v2 · matrix e2e)
-    runs-on: ubuntu-latest
+    runs-on: [self-hosted, linux, x64, "nuc-public-${{ github.run_id }}-${{ github.run_attempt }}"]
     timeout-minutes: 20
-    services:
-      postgres:
-        image: postgres:16
-        env:
-          POSTGRES_USER: postgres
-          POSTGRES_PASSWORD: postgres
-          POSTGRES_DB: sync_api_test
-        ports:
-          - 5432:5432
-        options: >-
-          --health-cmd "pg_isready -U postgres -d sync_api_test"
-          --health-interval 10s
-          --health-timeout 5s
-          --health-retries 5
     env:
       DATABASE_URL: postgres://postgres:postgres@127.0.0.1:5432/sync_api_test
     steps:
-      - uses: actions/checkout@v4
-
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        timeout-minutes: 2
         with:
-          node-version: '20'
-
-      - name: Install Bun
-        uses: oven-sh/setup-bun@v2
-        with:
-          bun-version: latest
-
-      - name: Install repository dependencies
-        run: npm install --no-audit --no-fund
+          persist-credentials: false
+      - name: Prepare offline dependencies
+        timeout-minutes: 6
+        run: bash .github/ci/offline.sh
 
       - name: Install sync-api dependencies
         working-directory: services/sync-api
-        run: bun install --frozen-lockfile
+        run: bun install --offline --frozen-lockfile
 
       - name: sync-api unit and protocol tests
         working-directory: services/sync-api
@@ -241,23 +203,16 @@ jobs:
 
   clean-room-deps:
     name: clean-room dependency closure smoke
-    runs-on: ubuntu-latest
+    runs-on: [self-hosted, linux, x64, "nuc-public-${{ github.run_id }}-${{ github.run_attempt }}"]
     timeout-minutes: 25
     steps:
-      - uses: actions/checkout@v4
-
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        timeout-minutes: 2
         with:
-          node-version: '20'
-
-      - name: Install Bun (worker runtime + test runner)
-        uses: oven-sh/setup-bun@v2
-        with:
-          bun-version: latest
-
-      # See note in the build job: no committed root lockfile, so npm install.
-      - name: Install dependencies
-        run: npm install --no-audit --no-fund
+          persist-credentials: false
+      - name: Prepare offline dependencies
+        timeout-minutes: 6
+        run: bash .github/ci/offline.sh
 
       # Run the frozen-lockfile drift check against the COMMITTED tree BEFORE
       # `npm run build` regenerates plugin/package.json + plugin/bun.lock (via
@@ -266,7 +221,7 @@ jobs:
       # committed pair is out of sync and --frozen-lockfile fails here.
       - name: Verify plugin lockfile is in sync (frozen-lockfile drift check)
         working-directory: plugin
-        run: bun install --frozen-lockfile --ignore-scripts
+        run: bun install --offline --frozen-lockfile --ignore-scripts
 
       - name: Build
         run: npm run build
@@ -279,28 +234,20 @@ jobs:
 
   server-runtime-e2e-docker:
     name: server-runtime e2e (docker · pg + valkey)
-    runs-on: ubuntu-latest
+    runs-on: [self-hosted, linux, x64, "nuc-public-${{ github.run_id }}-${{ github.run_attempt }}"]
     timeout-minutes: 30
-    # Docker is available on ubuntu-latest GitHub runners. This job runs the
-    # full server-runtime e2e (#2550): real Postgres + Valkey, queue durability,
+    # Full server-runtime e2e (#2550): real Postgres + Valkey, queue durability,
     # restart recovery, and revoked-key denial. It does not gate PRs from the
     # `build` job; a failure here surfaces a server-runtime regression before a
     # user can file one (plan-07 test matrix).
     steps:
-      - uses: actions/checkout@v4
-
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        timeout-minutes: 2
         with:
-          node-version: '20'
-
-      - name: Install Bun
-        uses: oven-sh/setup-bun@v2
-        with:
-          bun-version: latest
-
-      # See note in the build job: no committed lockfile, so npm install.
-      - name: Install dependencies
-        run: npm install --no-audit --no-fund
+          persist-credentials: false
+      - name: Prepare offline dependencies
+        timeout-minutes: 6
+        run: bash .github/ci/offline.sh
 
       - name: Verify Docker is available
         run: docker compose version

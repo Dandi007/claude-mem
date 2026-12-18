@@ -14,6 +14,16 @@ on:
   push:
     branches: [main]
 
+permissions:
+  contents: read
+
+env:
+  npm_config_fetch_retries: '2'
+  npm_config_fetch_retry_mintimeout: '1000'
+  npm_config_fetch_timeout: '30000'
+  UV_HTTP_TIMEOUT: '30'
+  UV_HTTP_RETRIES: '2'
+
 jobs:
   build:
     # Pinned to windows-2022 (VS2022 / v17). The windows-latest image moved to
@@ -23,20 +33,29 @@ jobs:
     runs-on: windows-2022
     timeout-minutes: 35
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        timeout-minutes: 2
+        with:
+          persist-credentials: false
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        timeout-minutes: 3
         with:
           node-version: '22'
+          cache: npm
+          cache-dependency-path: package.json
 
-      - name: Install Bun (worker runtime)
-        run: |
-          irm bun.sh/install.ps1 | iex
-        shell: pwsh
+      - name: Install Bun
+        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
+        timeout-minutes: 3
+        with:
+          bun-version: '1.4.5'
 
       - run: npm install --no-audit --no-fund
+        timeout-minutes: 10
 
       - run: npm run build
+        timeout-minutes: 5
 
       # Covers the Windows-only bun resolver path that Linux CI skips, plus the
       # scripts that replaced rsync and tail: mirror pattern matching, --delete
@@ -44,7 +63,7 @@ jobs:
       # the bounded log tail under a constrained heap.
       - shell: pwsh
         run: |
-          $bun = Join-Path $env:USERPROFILE '.bun\\bin\\bun.exe'
+          $bun = (Get-Command bun.exe -ErrorAction Stop).Source
           & $bun test tests/bun-runner.test.ts tests/scripts/mirror-dir.test.ts tests/scripts/worker-logs.test.ts
 
       # The step that used to be impossible on Windows: sync-marketplace shelled
@@ -118,33 +137,44 @@ jobs:
       # (CHROMA_PREWARM_TIMEOUT_BOUNDS in ChromaMcpManager.ts).
       CLAUDE_MEM_CHROMA_PREWARM_TIMEOUT_MS: '600000'
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        timeout-minutes: 2
+        with:
+          persist-credentials: false
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        timeout-minutes: 3
         with:
           node-version: '22'
+          cache: npm
+          cache-dependency-path: package.json
 
-      - name: Install Bun (worker runtime + test runner)
-        run: |
-          irm bun.sh/install.ps1 | iex
-        shell: pwsh
+      - name: Install Bun
+        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
+        timeout-minutes: 3
+        with:
+          bun-version: '1.4.5'
 
-      # Caching uv's downloads AND its managed Python keeps a cold chromadb
+      # Caching uv downloads keeps a cold chromadb
       # resolve off the critical path; without it this job pays ~10 minutes on
       # every run and routinely exceeds the timeout.
       - name: Install uv (with cache)
-        uses: astral-sh/setup-uv@v5
+        uses: astral-sh/setup-uv@d4b2f3b6ecc6e67c4457f6d3e41ec42d3d0fcb86 # v5
+        timeout-minutes: 4
         with:
           enable-cache: true
+          cache-dependency-glob: src/services/sync/ChromaMcpManager.ts
           # Windows uv cache prune exits 2 after successful lifecycle tests.
           # Keep reuse, but avoid the failing optional cleanup.
           prune-cache: false
 
       - run: npm install --no-audit --no-fund
+        timeout-minutes: 10
 
       # Required: resolveWorkerScript() falls back to <cwd>/plugin/scripts, so
       # the recycle test's version-mismatch probe needs a built worker present.
       - run: npm run build
+        timeout-minutes: 5
 
       # The reuse suite (tests/shared/kill-process-tree-pid-reuse.test.ts) is
       # describe.if(isPosix) throughout — its fixtures need /bin/sh, pgrep and
@@ -155,7 +185,7 @@ jobs:
       - name: Tree-kill end-to-end (Windows implementations)
         shell: pwsh
         run: |
-          $bun = Join-Path $env:USERPROFILE '.bun\\bin\\bun.exe'
+          $bun = (Get-Command bun.exe -ErrorAction Stop).Source
           & $bun test tests/shared/kill-process-tree-cross-platform.test.ts --timeout 120000
 
       # De-risks the one thing that cannot be checked off-Windows: the CIM
@@ -167,7 +197,7 @@ jobs:
       - name: Process-identity format agreement
         shell: pwsh
         run: |
-          $bun = Join-Path $env:USERPROFILE '.bun\\bin\\bun.exe'
+          $bun = (Get-Command bun.exe -ErrorAction Stop).Source
           & $bun test tests/shared/kill-process-tree-identity.test.ts --timeout 120000
 
       # CLAUDE_MEM_DATA_DIR is set per-step, not on the job.
@@ -187,7 +217,7 @@ jobs:
         env:
           CLAUDE_MEM_DATA_DIR: ${{ runner.temp }}\claude-mem-data
         run: |
-          $bun = Join-Path $env:USERPROFILE '.bun\\bin\\bun.exe'
+          $bun = (Get-Command bun.exe -ErrorAction Stop).Source
           # Bun's per-test default timeout is 5s; a cold Chroma build needs far
           # more. Deliberately NOT retried — a retry would paper over exactly
           # the orphan/port race this job exists to catch.
@@ -200,7 +230,7 @@ jobs:
         env:
           CLAUDE_MEM_DATA_DIR: ${{ runner.temp }}\claude-mem-data
         run: |
-          $bun = Join-Path $env:USERPROFILE '.bun\\bin\\bun.exe'
+          $bun = (Get-Command bun.exe -ErrorAction Stop).Source
           & $bun test tests/integration/worker-recycle-orphans.test.ts --timeout 600000
 
       # Ghost-listener recovery gate (plan-15 #3603). Fails on main: a worker
@@ -213,7 +243,7 @@ jobs:
         env:
           CLAUDE_MEM_DATA_DIR: ${{ runner.temp }}\claude-mem-ghost-data
         run: |
-          $bun = Join-Path $env:USERPROFILE '.bun\\bin\\bun.exe'
+          $bun = (Get-Command bun.exe -ErrorAction Stop).Source
           & $bun test tests/integration/worker-ghost-port-recovery.test.ts --timeout 600000
 
       # Diagnostic only — never fails the job. Ancestry/identity filtering is
