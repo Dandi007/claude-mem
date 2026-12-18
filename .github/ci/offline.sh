@@ -12,6 +12,13 @@ case "$GITHUB_JOB" in
   server-runtime-e2e-docker) groups+=(npm.tar.zst docker.tar.zst) ;;
   *) exit 2 ;;
 esac
+# npm 展开大量小文件。仅在本次 VM 内使用限额 tmpfs，避免两个槽位争用磁盘。
+if [[ $GITHUB_JOB != sync-hub ]]; then
+  for dir in "$tools/npm" node_modules; do
+    mkdir "$dir"
+    sudo mount -t tmpfs -o "size=2G,nodev,nosuid,uid=$(id -u),gid=$(id -g),mode=0755" tmpfs "$dir"
+  done
+fi
 sudo cat /dev/disk/by-id/virtio-nucci-deps | tar -C "$tools" -xf - groups.sha256 "${groups[@]}"
 (
   cd "$tools"
